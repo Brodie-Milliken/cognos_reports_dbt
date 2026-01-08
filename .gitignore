@@ -1,0 +1,35 @@
+# Data files
+data/
+
+# Database files
+*.duckdb
+*.duckdb.tmp/
+data.duckdb
+data.duckdb.tmp/
+
+# Output files
+output/
+
+# Temporary files
+tmp.csv
+tmp.txt
+data.txt
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments
+venv/
+env/
+ENV/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
