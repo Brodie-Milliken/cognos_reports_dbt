@@ -1,5 +1,7 @@
 # Data files
 data/
+!data/admin_console/
+!data/admin_console/run_jobs_team_content.csv
 
 # Database files
 *.duckdb
