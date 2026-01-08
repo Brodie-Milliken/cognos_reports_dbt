@@ -1,21 +1,20 @@
 -- Staging model: Bridge table linking jobs to what they run
--- Each row represents a unique job step (job → what it runs)
+-- Each row represents a unique job step (job → what it runs) with recipient information
 -- Extracted from COGIPF_RUNJOBSTEP execution data
 -- Uses DISTINCT to get unique step definitions per job
--- Looks up CMIDs for both jobs and steps from CMOBJECTS
+-- Includes step-level recipients from COGIPF_PARAMETER
 
 CREATE OR REPLACE VIEW stg_job_steps AS
 WITH job_steps AS (
     SELECT DISTINCT
-        j.COGIPF_JOBPATH_ITEM_NAME AS job_name,
-        s.COGIPF_JOBSTEPPATH_ITEM_NAME AS step_name,
+        j.COGIPF_JOBPATH AS job_path,
+        s.COGIPF_JOBSTEPPATH AS step_path,
         -- Determine what type of object the step runs based on the path
         CASE 
             WHEN s.COGIPF_JOBSTEPPATH LIKE '%report[@name=%' THEN 'Report'
             WHEN s.COGIPF_JOBSTEPPATH LIKE '%reportView[@name=%' THEN 'ReportView'
             WHEN s.COGIPF_JOBSTEPPATH LIKE '%analysis[@name=%' THEN 'Analysis'
             WHEN s.COGIPF_JOBSTEPPATH LIKE '%jobDefinition[@name=%' THEN 'Job'
-            WHEN s.COGIPF_JOBSTEPPATH LIKE '%agentDefinition[@name=%' THEN 'Agent'
             ELSE 'Unknown'
         END AS step_object_type,
         s.COGIPF_TARGET_TYPE AS target_type
@@ -26,47 +25,42 @@ WITH job_steps AS (
     WHERE j.COGIPF_JOBPATH IS NOT NULL
         AND s.COGIPF_JOBSTEPPATH IS NOT NULL
 ),
-job_cmids AS (
-    -- Look up CMIDs for jobs from CMOBJECTS
+step_recipients AS (
+    -- Get recipients from execution parameters at step level, aggregated by job and step path
     SELECT DISTINCT
-        CAST(o.CMID AS VARCHAR) AS job_cmid,
-        n.NAME AS job_name
-    FROM base.CMOBJECTS o
-    INNER JOIN base.CMOBJNAMES_BASE n
-        ON o.CMID = n.CMID
-        AND n.ISDEFAULT = 1
-    WHERE o.CLASSID != 10  -- Exclude reports
-        AND o.DISABLED IS NULL
-        AND n.NAME IS NOT NULL
-        AND n.NAME != ''
-),
-step_cmids AS (
-    -- Look up CMIDs for steps from CMOBJECTS
-    -- Steps can be reports (CLASSID 10), reportViews, jobs, etc.
-    SELECT DISTINCT
-        CAST(o.CMID AS VARCHAR) AS step_cmid,
-        n.NAME AS step_name
-    FROM base.CMOBJECTS o
-    INNER JOIN base.CMOBJNAMES_BASE n
-        ON o.CMID = n.CMID
-        AND n.ISDEFAULT = 1
-    WHERE o.DISABLED IS NULL
-        AND n.NAME IS NOT NULL
-        AND n.NAME != ''
+        j.COGIPF_JOBPATH AS job_path,
+        s.COGIPF_JOBSTEPPATH AS step_path,
+        TRIM(t.email) AS email_address,
+        p.COGIPF_PARAMETER_NAME AS recipient_type
+    FROM base.COGIPF_PARAMETER p
+    INNER JOIN base.COGIPF_RUNJOBSTEP s
+        ON p.COGIPF_SESSIONID = s.COGIPF_SESSIONID
+        AND p.COGIPF_REQUESTID = s.COGIPF_REQUESTID
+        AND p.COGIPF_STEPID = s.COGIPF_STEPID
+    INNER JOIN base.COGIPF_RUNJOB j
+        ON s.COGIPF_SESSIONID = j.COGIPF_SESSIONID
+        AND s.COGIPF_REQUESTID = j.COGIPF_REQUESTID
+    CROSS JOIN unnest(string_split(p.COGIPF_PARAMETER_VALUE, ',')) AS t(email)
+    WHERE j.COGIPF_JOBPATH IS NOT NULL
+        AND s.COGIPF_JOBSTEPPATH IS NOT NULL
+        AND p.COGIPF_PARAMETER_NAME IN ('toAddress', 'ccAddress')
+        AND p.COGIPF_TARGET_TYPE = 'JobStepDefinition'
+        AND TRIM(t.email) LIKE '%@%'
+        AND TRIM(t.email) != ''
 )
-SELECT 
-    jc.job_cmid,
-    js.step_name,
-    sc.step_cmid,
+SELECT DISTINCT
+    js.job_path,
+    js.step_path,
     js.step_object_type,
-    js.target_type
+    js.target_type,
+    sr.email_address,
+    sr.recipient_type
 FROM job_steps js
-LEFT JOIN job_cmids jc
-    ON js.job_name = jc.job_name
-LEFT JOIN step_cmids sc
-    ON js.step_name = sc.step_name
+LEFT JOIN step_recipients sr
+    ON js.job_path = sr.job_path
+    AND js.step_path = sr.step_path
 ORDER BY 
-    jc.job_cmid,
+    js.job_path,
     CASE js.step_object_type
         WHEN 'ReportView' THEN 1
         WHEN 'Report' THEN 2
@@ -75,5 +69,7 @@ ORDER BY
         WHEN 'Agent' THEN 5
         ELSE 6
     END,
-    js.step_name;
+    js.step_path,
+    sr.recipient_type,
+    sr.email_address;
 
