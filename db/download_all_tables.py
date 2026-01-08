@@ -492,8 +492,16 @@ def download_all_tables(cstore_dir: Path, astore_dir: Path, days: int = 90, max_
     # ============================================
     download_tasks = []
     
+    # Tables to exclude from download
+    excluded_tables = {'CMDATA', 'CMOBJPROPS5'}
+    
     # CSTORE Tables - download all tables (no date filtering)
     for table_name in cstore_tables:
+        # Skip excluded tables
+        if table_name in excluded_tables:
+            print(f"  Skipping excluded table: {table_name}", file=sys.stderr)
+            continue
+        
         download_tasks.append((
             'CSTORE_C11_PROD', 
             table_name, 
