@@ -460,7 +460,7 @@ Examples:
   python3 scripts/export_model.py export dim_reports
   
   # Export to a specific location
-  python3 scripts/export_model.py export stg.stg_objects --output data/exports/stg_objects.csv
+  python3 scripts/export_model.py export stg.stg_objects --output output/stg_objects.csv
   
   # Export all models organized by schema (limited to 50 rows per table by default)
   python3 scripts/export_model.py export-all
@@ -499,7 +499,7 @@ Examples:
     
     parser.add_argument(
         '--output', '-o',
-        help='Output CSV file path (default: data/exports/{table_name}.csv)'
+        help='Output CSV file path (default: output/{table_name}.csv)'
     )
     
     parser.add_argument(
@@ -570,11 +570,15 @@ Examples:
         # Determine output path
         if args.output:
             output_path = Path(args.output)
+            # Ensure parent directory exists
+            output_path.parent.mkdir(parents=True, exist_ok=True)
         else:
-            # Default to data/exports/{table_name}.csv
-            exports_dir = project_root / "data" / "exports"
-            exports_dir.mkdir(parents=True, exist_ok=True)
-            output_path = exports_dir / f"{args.table_name}.csv"
+            # Default to output/{table_name}.csv
+            # Strip schema prefix if present (e.g., "stg.table_name" -> "table_name")
+            table_name_for_file = args.table_name.split('.')[-1] if '.' in args.table_name else args.table_name
+            output_dir = project_root / "output"
+            output_dir.mkdir(parents=True, exist_ok=True)
+            output_path = output_dir / f"{table_name_for_file}.csv"
         
         # Export the table
         try:
